@@ -11,36 +11,106 @@ document.querySelectorAll(".tab").forEach(btn => btn.addEventListener("click", (
   window.scrollTo({ top: 0 });
 }));
 
-// ---- Cube + paint palette ----
-let brush = null;
-const palette = $("palette");
-COLORS.forEach((c, i) => {
-  const s = document.createElement("button");
-  s.className = "swatch"; s.style.background = c; s.setAttribute("aria-label", "Kulay " + (i + 1));
-  s.onclick = () => { brush = brush === i ? null : i; palette.querySelectorAll(".swatch").forEach((x, j) => x.classList.toggle("sel", j === brush)); };
-  palette.appendChild(s);
-});
-const cube = $("cube"), stickers = [];
-SOLVED.forEach((color, f) => {
-  const face = document.createElement("div"); face.className = "face f" + f;
-  for (let i = 0; i < 9; i++) {
-    const s = document.createElement("div"); s.className = "sticker"; s.style.background = color; s.dataset.c = COLORS.indexOf(color);
-    s.onclick = () => { const n = brush !== null ? brush : (+s.dataset.c + 1) % 6; s.dataset.c = n; s.style.background = COLORS[n]; };
-    face.appendChild(s); stickers.push({ el: s, home: color });
-  }
-  cube.appendChild(face);
-});
-$("scramble").onclick = () => stickers.forEach(({ el }) => { const c = Math.floor(Math.random() * 6); el.dataset.c = c; el.style.background = COLORS[c]; });
-$("solveBtn").onclick = () => stickers.forEach(({ el, home }) => { el.style.background = home; el.dataset.c = COLORS.indexOf(home); });
+// ---- Totoong Rubik's Cube: 27 cubie, may swipe para sa layer ----
+const NORMALS = [[0,0,1],[1,0,0],[0,0,-1],[-1,0,0],[0,-1,0],[0,1,0]];
+const FACE_T = ["translateZ(calc(var(--u)/2))", "rotateY(90deg) translateZ(calc(var(--u)/2))", "rotateY(180deg) translateZ(calc(var(--u)/2))", "rotateY(-90deg) translateZ(calc(var(--u)/2))", "rotateX(90deg) translateZ(calc(var(--u)/2))", "rotateX(-90deg) translateZ(calc(var(--u)/2))"];
+const IDENT = [1,0,0,0,1,0,0,0,1], AX = ["X", "Y", "Z"];
+const mul = (A, B) => { const C = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C.push(A[3*i]*B[j] + A[3*i+1]*B[3+j] + A[3*i+2]*B[6+j]); return C; };
+const app = (M, v) => [0, 1, 2].map(i => M[3*i]*v[0] + M[3*i+1]*v[1] + M[3*i+2]*v[2]);
+const rot = (axis, deg) => { const t = deg * Math.PI / 180, c = Math.cos(t), s = Math.sin(t); return [[1,0,0,0,c,-s,0,s,c], [c,0,s,0,1,0,-s,0,c], [c,-s,0,s,c,0,0,0,1]][axis]; };
 
-let rx = -25, ry = 35, spin = true, drag = false, lx = 0, ly = 0;
-const render = () => cube.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
-$("scene").addEventListener("pointerdown", e => { drag = true; lx = e.clientX; ly = e.clientY; });
-["pointerup", "pointercancel"].forEach(ev => window.addEventListener(ev, () => drag = false));
-window.addEventListener("pointermove", e => { if (!drag) return; ry += (e.clientX - lx) * .6; rx -= (e.clientY - ly) * .6; lx = e.clientX; ly = e.clientY; render(); });
+function createCube(root) {
+  const cubies = [];
+  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
+    const el = document.createElement("div"); el.className = "cubie";
+    const cols = [z === 1 ? 5 : -1, x === 1 ? 2 : -1, z === -1 ? 4 : -1, x === -1 ? 3 : -1, y === -1 ? 0 : -1, y === 1 ? 1 : -1];
+    cols.forEach((col, f) => { const d = document.createElement("div"); d.className = "face"; d.dataset.f = f; d.style.transform = FACE_T[f]; d.style.setProperty("--c", col < 0 ? "#0b0b0b" : COLORS[col]); el.appendChild(d); });
+    const cb = { el, p: [x, y, z], R: IDENT.slice(), cols }; el.__c = cb; cubies.push(cb); root.appendChild(el);
+  }
+  const draw = (cb, axis, deg) => { const [x, y, z] = cb.p, R = cb.R;
+    cb.el.style.transform = (deg ? `rotate${AX[axis]}(${deg}deg) ` : "") + `translate3d(calc(var(--u)*${x}),calc(var(--u)*${y}),calc(var(--u)*${z})) matrix3d(${R[0]},${R[3]},${R[6]},0,${R[1]},${R[4]},${R[7]},0,${R[2]},${R[5]},${R[8]},0,0,0,0,1)`; };
+  cubies.forEach(cb => draw(cb));
+  const turn = (axis, layer, dir, ms) => new Promise(res => {
+    const grp = cubies.filter(c => c.p[axis] === layer), t0 = performance.now();
+    (function step(now) {
+      const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 2*k*k : 1 - 2*(1-k)*(1-k);
+      grp.forEach(c => draw(c, axis, dir * 90 * e));
+      if (k < 1) return requestAnimationFrame(step);
+      const Rm = rot(axis, dir * 90);
+      grp.forEach(c => { c.p = app(Rm, c.p).map(Math.round); c.R = mul(Rm, c.R).map(Math.round); draw(c); });
+      res();
+    })(t0);
+  });
+  let running = false; const queue = [];
+  async function run() { if (running) return; running = true; while (queue.length) { const m = queue.shift(); await turn(m.axis, m.layer, m.dir, m.ms); if (m.done) m.done(); } running = false; }
+  return {
+    move(axis, layer, dir, ms = 240, done) { queue.push({ axis, layer, dir, ms, done }); run(); },
+    busy: () => running || queue.length > 0,
+    isSolved() { const seen = {}; for (const c of cubies) c.cols.forEach((col, f) => { if (col < 0) return; const n = app(c.R, NORMALS[f]).map(Math.round).join(); (seen[n] = seen[n] || new Set()).add(col); }); return Object.values(seen).every(s => s.size === 1); }
+  };
+}
+
+const main = createCube($("cube"));
+let history = [], moves = 0, scrambled = false, timer = null, secs = 0;
+const fmt = s => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+const resetStats = () => { clearInterval(timer); timer = null; secs = 0; moves = 0; $("moves").textContent = 0; $("time").textContent = "00:00"; };
+function userMove(axis, layer, dir) {
+  history.push({ axis, layer, dir }); $("moves").textContent = ++moves;
+  if (scrambled && !timer) timer = setInterval(() => { $("time").textContent = fmt(++secs); }, 1000);
+  main.move(axis, layer, dir, 170, () => { if (scrambled && main.isSolved()) { scrambled = false; clearInterval(timer); timer = null; toast("Solved! Ang galing mo!"); } });
+}
+$("scramble").onclick = () => {
+  if (main.busy()) return toast("Sandali lang..."); resetStats(); history = [];
+  for (let i = 0; i < 22; i++) { const m = { axis: Math.floor(Math.random() * 3), layer: Math.random() < .5 ? -1 : 1, dir: Math.random() < .5 ? -1 : 1 }; history.push(m); main.move(m.axis, m.layer, m.dir, 90); }
+  scrambled = true;
+};
+$("solveBtn").onclick = () => {
+  if (main.busy()) return toast("Sandali lang..."); scrambled = false; resetStats();
+  while (history.length) { const m = history.pop(); main.move(m.axis, m.layer, -m.dir, 100); }
+};
+
+// Swipe sa sticker = ikot ng layer; drag sa labas = ikot ng buong cube
+let rx = -28, ry = 38, spin = false, mode = null, lx = 0, ly = 0, sx = 0, sy = 0, tgt = null, fired = false;
+const render = () => $("cube").style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+function swipe(face, dx, dy) {
+  const cb = face.parentElement.__c, n = app(cb.R, NORMALS[+face.dataset.f]).map(Math.round), M = mul(rot(0, rx), rot(1, ry));
+  let best = null, bd = -1e9;
+  for (let k = 0; k < 3; k++) { if (n[k]) continue; for (const sg of [1, -1]) { const t = [0, 0, 0]; t[k] = sg; const s = app(M, t), d = dx * s[0] + dy * s[1]; if (d > bd) { bd = d; best = t; } } }
+  const a = [n[1]*best[2] - n[2]*best[1], n[2]*best[0] - n[0]*best[2], n[0]*best[1] - n[1]*best[0]], axis = a.findIndex(v => v !== 0);
+  if (axis < 0 || main.busy()) return;
+  userMove(axis, cb.p[axis], Math.sign(a[axis]));
+}
+$("scene").addEventListener("pointerdown", e => { lx = sx = e.clientX; ly = sy = e.clientY; fired = false; tgt = e.target.closest(".face"); mode = tgt ? "layer" : "view"; });
+["pointerup", "pointercancel"].forEach(ev => window.addEventListener(ev, () => mode = null));
+window.addEventListener("pointermove", e => {
+  if (!mode) return;
+  if (mode === "view") { ry += (e.clientX - lx) * .6; rx -= (e.clientY - ly) * .6; lx = e.clientX; ly = e.clientY; render(); return; }
+  const dx = e.clientX - sx, dy = e.clientY - sy;
+  if (fired || Math.hypot(dx, dy) < 14) return;
+  fired = true; swipe(tgt, dx, dy);
+});
 $("spin").onclick = e => { spin = !spin; e.target.textContent = "Auto-spin: " + (spin ? "On" : "Off"); };
-(function loop() { if (spin && !drag) { ry += .4; render(); } requestAnimationFrame(loop); })();
+(function loop() { if (spin && !mode) { ry += .4; render(); } requestAnimationFrame(loop); })();
 render();
+
+// ---- Mga button: galaw ng layer (U D L R F B) at ikot ng buong cube ----
+const MOVES = { U: [1, -1, -1], D: [1, 1, 1], L: [0, -1, -1], R: [0, 1, 1], F: [2, 1, 1], B: [2, -1, -1] }; // [axis, layer, dir] = pihit na pakanan kapag tinitingnan ang face
+const FACE_BG = { U: ["#fff", "#111"], D: ["#ffd500", "#111"], L: ["#ff5800", "#111"], R: ["#b71234", "#fff"], F: ["#009b48", "#fff"], B: ["#0046ad", "#fff"] };
+["U", "D", "L", "R", "F", "B"].forEach(f => ["", "'"].forEach(p => {
+  const b = document.createElement("button"); b.className = "mv"; b.textContent = f + p; b.style.background = FACE_BG[f][0]; b.style.color = FACE_BG[f][1];
+  b.onclick = () => { const [axis, layer, dir] = MOVES[f]; userMove(axis, layer, p ? -dir : dir); }; $("movepad").appendChild(b);
+}));
+function tweenView(drx, dry) { const r0 = rx, y0 = ry, t0 = performance.now(); (function s(now) { const k = Math.min(1, (now - t0) / 300), e = k * (2 - k); rx = r0 + drx * e; ry = y0 + dry * e; render(); if (k < 1) requestAnimationFrame(s); })(t0); }
+const wrap = d => ((d + 540) % 360) - 180;
+[["◀", () => tweenView(0, -90)], ["▶", () => tweenView(0, 90)], ["▲", () => tweenView(90, 0)], ["▼", () => tweenView(-90, 0)], ["Reset", () => tweenView(wrap(-28 - rx), wrap(38 - ry))]].forEach(([t, fn]) => {
+  const b = document.createElement("button"); b.className = "vb"; b.textContent = t; b.onclick = fn; $("viewbtns").appendChild(b);
+});
+
+// ---- Welcome animation ----
+const wc = createCube($("wcube")), wel = $("welcome");
+const wt = setInterval(() => wc.move(Math.floor(Math.random() * 3), Math.floor(Math.random() * 3) - 1, Math.random() < .5 ? -1 : 1, 450), 650);
+const closeWelcome = () => { if (wel.classList.contains("out")) return; wel.classList.add("out"); clearInterval(wt); setTimeout(() => wel.remove(), 700); };
+wel.onclick = closeWelcome; document.addEventListener("keydown", closeWelcome, { once: true }); setTimeout(closeWelcome, 5200);
 
 // ---- Kulay Hamon (memory game) ----
 const padOrder = [2, 1, 5, 4, 3, 0]; // pula, dilaw, berde, asul, orange, puti
@@ -84,15 +154,15 @@ STEPS.forEach(([title, color, text, algs], i) => {
 });
 
 // ---- Members ----
-// Ang "photo" ay numero ng larawan sa images/members/ (1-4 likod na hilera mula kaliwa, 5-7 harap na hilera mula kaliwa). Palitan kung mali ang pagkakatugma.
+// Ang "photo" ay pangalan ng file sa images/members/ (hal. "leila" = images/members/leila.png)
 const MEMBERS = [
-  { name: "ROEL VELASCO", role: "ANCHOR", email: "roel_velasco@bicoltv", bg: "#b71234", dark: true, photo: 1 },
-  { name: "KARLEN IBANITA", role: "ANCHOR", email: "karlen_ibanita@bicoltv", bg: "#ffd500", dark: false, photo: 2 },
-  { name: "LEILA LAGATIC", role: "LIVE REPORTER", email: "leila_lagatic@bicoltv", bg: "#ffffff", dark: false, photo: 3 },
-  { name: "EVI BARRA", role: "FIELD REPORTER", email: "evi_barra@bicoltv", bg: "#0046ad", dark: true, photo: 4 },
-  { name: "CARL CALUNSAG", role: "DEV COM SPECIALIST / REPORTER", email: "carl_calunsag@bicoltv", bg: "#ff5800", dark: false, photo: 5 },
-  { name: "ANTONETTE MIRANDA", role: "DIRECTOR", email: "tonet_miranda@bicoltv", bg: "#009b48", dark: true, photo: 6 },
-  { name: "SEBASTIAN CEZAR", role: "TECHNICAL DIRECTOR", email: "seb_cezar@bicoltv", bg: "#ffffff", dark: false, photo: 7 }
+  { name: "ROEL VELASCO", role: "ANCHOR", email: "roel_velasco@bicoltv", bg: "#b71234", dark: true, photo: "roel" },
+  { name: "KARLEN IBANITA", role: "ANCHOR", email: "karlen_ibanita@bicoltv", bg: "#ffd500", dark: false, photo: "karlen" },
+  { name: "LEILA LAGATIC", role: "LIVE REPORTER", email: "leila_lagatic@bicoltv", bg: "#ffffff", dark: false, photo: "leila" },
+  { name: "EVI BARRA", role: "FIELD REPORTER", email: "evi_barra@bicoltv", bg: "#0046ad", dark: true, photo: "evi" },
+  { name: "CARL CALUNSAG", role: "DEV COM SPECIALIST / REPORTER", email: "carl_calunsag@bicoltv", bg: "#ff5800", dark: false, photo: "carl" },
+  { name: "ANTONETTE MIRANDA", role: "DIRECTOR", email: "tonet_miranda@bicoltv", bg: "#009b48", dark: true, photo: "antonette" },
+  { name: "SEBASTIAN CEZAR", role: "TECHNICAL DIRECTOR", email: "seb_cezar@bicoltv", bg: "#ffffff", dark: false, photo: "sebastian" }
 ];
 MEMBERS.forEach(m => {
   const c = document.createElement("article"); c.className = "member " + (m.dark ? "m-dark" : "m-light"); c.style.background = m.bg; c.tabIndex = 0;
@@ -101,3 +171,55 @@ MEMBERS.forEach(m => {
   c.onclick = go; c.onkeydown = e => { if (e.key === "Enter") go(); };
   $("memberGrid").appendChild(c);
 });
+
+// ---- Viewer (para sa Our Work at Photo Collection) ----
+const ytId = u => (u.match(/(?:youtu\.be\/|v=|embed\/)([\w-]{11})/) || [])[1];
+const kindOf = s => !s ? "none" : ytId(s) ? "yt" : /\.(mp4|webm|mov)$/i.test(s) ? "video" : "img";
+const BOX_COLORS = ["c-red", "c-blue", "c-green", "c-yellow", "c-orange", "c-white"];
+function openViewer(title, src, kind, nav = false) {
+  $("vprev").hidden = $("vnext").hidden = !nav;
+  const body = $("vbody"); body.innerHTML = ""; let el = null;
+  if (kind === "img") { el = new Image(); el.src = src; el.alt = title; }
+  else if (kind === "video") { el = document.createElement("video"); el.src = src; el.controls = true; el.autoplay = true; el.playsInline = true; }
+  else if (kind === "yt") { el = document.createElement("iframe"); el.className = "yt"; el.src = "https://www.youtube.com/embed/" + ytId(src) + "?autoplay=1"; el.allow = "autoplay; fullscreen"; el.allowFullscreen = true; }
+  if (el) body.appendChild(el);
+  $("vtitle").textContent = title; $("viewer").hidden = false;
+}
+const closeViewer = () => { $("viewer").hidden = true; $("vbody").innerHTML = ""; };
+$("vclose").onclick = closeViewer; $("viewer").onclick = e => { if (e.target.id === "viewer") closeViewer(); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeViewer(); });
+
+// ---- Our Work: bawat kahon ay isang gawa. Ilagay ang title at file/link sa "src" ----
+// src: larawan (.jpg/.png), video (.mp4/.webm) sa folder na works/, o YouTube link
+const WORKS = [
+  { title: "Work 1", src: "" }, { title: "Work 2", src: "" }, { title: "Work 3", src: "" },
+  { title: "Work 4", src: "" }, { title: "Work 5", src: "" }, { title: "Work 6", src: "" }
+];
+WORKS.forEach((w, i) => {
+  const k = kindOf(w.src), f = document.createElement("figure"), box = document.createElement("button"), cap = document.createElement("figcaption");
+  f.className = "work"; box.className = "box " + BOX_COLORS[i % 6]; box.setAttribute("aria-label", w.title);
+  if (k === "img") box.innerHTML = `<img src="${w.src}" alt="${w.title}">`;
+  if (k === "video") box.innerHTML = `<video src="${w.src}#t=0.5" preload="metadata" muted playsinline></video><span class="play">▶</span>`;
+  if (k === "yt") box.innerHTML = `<img src="https://img.youtube.com/vi/${ytId(w.src)}/hqdefault.jpg" alt="${w.title}"><span class="play">▶</span>`;
+  box.onclick = () => openViewer(w.title, w.src, k); cap.textContent = w.title;
+  f.append(box, cap); $("workGrid").appendChild(f);
+});
+
+// ---- Photo Collection: ilagay ang mga larawan sa images/gallery/ bilang picture1.jpg, picture2.jpg, ... ----
+const GALLERY_COUNT = 12; // dagdagan o bawasan ayon sa dami ng litrato
+const EXTS = ["jpg", "jpeg", "png", "webp", "JPG", "JPEG", "PNG"];
+const NAMES = n => [`picture${n}`, `picture ${n}`, `Picture${n}`, `Picture ${n}`];
+const shots = {}; // n -> src ng mga larawang nahanap
+for (let n = 1; n <= GALLERY_COUNT; n++) {
+  const f = document.createElement("figure"), box = document.createElement("button"), cap = document.createElement("figcaption"), img = new Image();
+  const tries = []; NAMES(n).forEach(nm => EXTS.forEach(x => tries.push(encodeURI(`images/gallery/${nm}.${x}`))));
+  let i = 0; f.className = "shot"; box.className = "box " + BOX_COLORS[(n - 1) % 6]; img.alt = "Picture " + n;
+  img.onerror = () => { if (++i < tries.length) img.src = tries[i]; else img.remove(); };
+  img.onload = () => { shots[n] = img.src; box.classList.add("filled"); box.setAttribute("aria-label", "Buksan ang Picture " + n); box.onclick = () => showShot(n); };
+  img.src = tries[0]; box.appendChild(img); cap.textContent = "Picture " + n; f.append(box, cap); $("galleryGrid").appendChild(f);
+}
+let shotList = [], shotPos = 0;
+function showShot(n) { shotList = Object.keys(shots).map(Number).sort((a, b) => a - b); shotPos = shotList.indexOf(n); openViewer("Picture " + n, shots[n], "img", shotList.length > 1); }
+function stepShot(d) { if (!shotList.length || $("viewer").hidden) return; shotPos = (shotPos + d + shotList.length) % shotList.length; const n = shotList[shotPos]; openViewer("Picture " + n, shots[n], "img", true); }
+$("vprev").onclick = () => stepShot(-1); $("vnext").onclick = () => stepShot(1);
+document.addEventListener("keydown", e => { if (e.key === "ArrowLeft") stepShot(-1); if (e.key === "ArrowRight") stepShot(1); });
