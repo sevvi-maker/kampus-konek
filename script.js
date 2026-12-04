@@ -106,11 +106,24 @@ const wrap = d => ((d + 540) % 360) - 180;
   const b = document.createElement("button"); b.className = "vb"; b.textContent = t; b.onclick = fn; $("viewbtns").appendChild(b);
 });
 
-// ---- Welcome animation ----
-const wc = createCube($("wcube")), wel = $("welcome");
-const wt = setInterval(() => wc.move(Math.floor(Math.random() * 3), Math.floor(Math.random() * 3) - 1, Math.random() < .5 ? -1 : 1, 450), 650);
-const closeWelcome = () => { if (wel.classList.contains("out")) return; wel.classList.add("out"); clearInterval(wt); setTimeout(() => wel.remove(), 700); };
-wel.onclick = closeWelcome; document.addEventListener("keydown", closeWelcome, { once: true }); setTimeout(closeWelcome, 5200);
+// ---- Welcome animation: gusot na cube na kusang nabubuo, confetti, WELCOME, at kurtinang kulay ----
+const wel = $("welcome"), wc = createCube($("wcube")), WCOLS = ["#b71234", "#ff5800", "#ffd500", "#009b48", "#0046ad", "#ffffff"];
+for (let i = 0; i < 26; i++) { const f = document.createElement("i"); f.className = "fl"; f.style.cssText = `--x:${Math.random() * 100}%;--s:${10 + Math.random() * 16}px;--c:${WCOLS[i % 6]};--d:${6 + Math.random() * 6}s;--t:${-Math.random() * 10}s`; $("wbg").appendChild(f); }
+const wmoves = [];
+for (let i = 0; i < 14; i++) { const m = { axis: Math.floor(Math.random() * 3), layer: Math.random() < .5 ? -1 : 1, dir: Math.random() < .5 ? -1 : 1 }; wmoves.push(m); wc.move(m.axis, m.layer, m.dir, 1); }
+function burst() {
+  wel.classList.add("solved");
+  for (let i = 0; i < 46; i++) { const p = document.createElement("i"), a = Math.random() * 6.283, d = 90 + Math.random() * 170, s = 6 + Math.random() * 8; p.className = "conf";
+    p.style.cssText = `--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d - 30}px;--r:${Math.random() * 720 - 360}deg;background:${WCOLS[i % 6]};width:${s}px;height:${s}px`;
+    $("wscene").appendChild(p); setTimeout(() => p.remove(), 1500); }
+}
+setTimeout(() => { for (let i = wmoves.length - 1; i >= 0; i--) { const m = wmoves[i]; wc.move(m.axis, m.layer, -m.dir, 150, i === 0 ? burst : null); } }, 1100);
+const wtext = "“Bawat ikot, bagong anggulo; bawat kulay, kuwentong totoo.”";
+setTimeout(() => { let i = 0; const t = setInterval(() => { $("wtag").textContent = wtext.slice(0, ++i); if (i >= wtext.length) clearInterval(t); }, 28); }, 3100);
+let closing = false;
+const closeWelcome = () => { if (closing) return; closing = true; wel.classList.add("leaving"); setTimeout(() => wel.remove(), 1500); };
+wel.onclick = closeWelcome; document.addEventListener("keydown", closeWelcome, { once: true });
+setTimeout(closeWelcome, matchMedia("(prefers-reduced-motion: reduce)").matches ? 1200 : 6000);
 
 // ---- Kulay Hamon (memory game) ----
 const padOrder = [2, 1, 5, 4, 3, 0]; // pula, dilaw, berde, asul, orange, puti
