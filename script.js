@@ -112,14 +112,15 @@ for (let i = 0; i < 26; i++) { const f = document.createElement("i"); f.classNam
 const wmoves = [];
 for (let i = 0; i < 14; i++) { const m = { axis: Math.floor(Math.random() * 3), layer: Math.random() < .5 ? -1 : 1, dir: Math.random() < .5 ? -1 : 1 }; wmoves.push(m); wc.move(m.axis, m.layer, m.dir, 1); }
 function burst() {
+  const host = $("wscene"); if (!host) return;
   wel.classList.add("solved");
   for (let i = 0; i < 46; i++) { const p = document.createElement("i"), a = Math.random() * 6.283, d = 90 + Math.random() * 170, s = 6 + Math.random() * 8; p.className = "conf";
     p.style.cssText = `--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d - 30}px;--r:${Math.random() * 720 - 360}deg;background:${WCOLS[i % 6]};width:${s}px;height:${s}px`;
-    $("wscene").appendChild(p); setTimeout(() => p.remove(), 1500); }
+    host.appendChild(p); setTimeout(() => p.remove(), 1500); }
 }
 setTimeout(() => { for (let i = wmoves.length - 1; i >= 0; i--) { const m = wmoves[i]; wc.move(m.axis, m.layer, -m.dir, 150, i === 0 ? burst : null); } }, 1100);
 const wtext = "“Bawat ikot, bagong anggulo; bawat kulay, kuwentong totoo.”";
-setTimeout(() => { let i = 0; const t = setInterval(() => { $("wtag").textContent = wtext.slice(0, ++i); if (i >= wtext.length) clearInterval(t); }, 28); }, 3100);
+setTimeout(() => { let i = 0; const t = setInterval(() => { const el = $("wtag"); if (!el || i >= wtext.length) return clearInterval(t); el.textContent = wtext.slice(0, ++i); }, 28); }, 3100);
 let closing = false;
 const closeWelcome = () => { if (closing) return; closing = true; wel.classList.add("leaving"); setTimeout(() => wel.remove(), 1500); };
 wel.onclick = closeWelcome; document.addEventListener("keydown", closeWelcome, { once: true });
@@ -187,50 +188,63 @@ MEMBERS.forEach(m => {
 
 // ---- Viewer (para sa Our Work at Photo Collection) ----
 const ytId = u => (u.match(/(?:youtu\.be\/|v=|embed\/)([\w-]{11})/) || [])[1];
-const kindOf = s => !s ? "none" : ytId(s) ? "yt" : /\.(mp4|webm|mov)$/i.test(s) ? "video" : "img";
+const driveId = u => (u.match(/drive\.google\.com\/file\/d\/([\w-]+)/) || [])[1];
+const kindOf = s => !s ? "none" : driveId(s) ? "drive" : ytId(s) ? "yt" : /\.(mp4|webm|mov)$/i.test(s) ? "video" : "img";
 const BOX_COLORS = ["c-red", "c-blue", "c-green", "c-yellow", "c-orange", "c-white"];
 function openViewer(title, src, kind, nav = false) {
   $("vprev").hidden = $("vnext").hidden = !nav;
   const body = $("vbody"); body.innerHTML = ""; let el = null;
-  if (kind === "img") { el = new Image(); el.src = src; el.alt = title; }
+  if (kind === "img") { el = new Image(); el.src = src; el.alt = title; if (src.startsWith("works/")) el.className = "art"; }
   else if (kind === "video") { el = document.createElement("video"); el.src = src; el.controls = true; el.autoplay = true; el.playsInline = true; }
   else if (kind === "yt") { el = document.createElement("iframe"); el.className = "yt"; el.src = "https://www.youtube.com/embed/" + ytId(src) + "?autoplay=1"; el.allow = "autoplay; fullscreen"; el.allowFullscreen = true; }
+  else if (kind === "drive") { el = document.createElement("iframe"); el.className = "yt"; el.src = "https://drive.google.com/file/d/" + driveId(src) + "/preview"; }
   if (el) body.appendChild(el);
-  $("vtitle").textContent = title; $("viewer").hidden = false;
+  $("vtitle").textContent = title;
+  if (kind === "drive") { const a = document.createElement("a"); a.href = src; a.target = "_blank"; a.rel = "noopener"; a.textContent = " · Buksan sa Google Drive"; a.style.color = "var(--yellow)"; $("vtitle").appendChild(a); } $("viewer").hidden = false;
 }
 const closeViewer = () => { $("viewer").hidden = true; $("vbody").innerHTML = ""; };
 $("vclose").onclick = closeViewer; $("viewer").onclick = e => { if (e.target.id === "viewer") closeViewer(); };
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeViewer(); });
 
 // ---- Our Work: bawat kahon ay isang gawa. Ilagay ang title at file/link sa "src" ----
-// src: larawan (.jpg/.png), video (.mp4/.webm) sa folder na works/, o YouTube link
+// src: larawan (.jpg/.png), video (.mp4/.webm) sa folder na works/, YouTube link, o Google Drive link ng PDF
 const WORKS = [
-  { title: "Work 1", src: "" }, { title: "Work 2", src: "" }, { title: "Work 3", src: "" },
-  { title: "Work 4", src: "" }, { title: "Work 5", src: "" }, { title: "Work 6", src: "" }
+  { title: "Mula Radyo Patungong Screen: Debut sa Telebisyon ng UNEP High School", by: "Ni Rizzi Karlen E. Ibanita", src: "works/work1.png" },
+  { title: "Naglabas ang DepEd ng 3-Term Calendar para sa School Year 2026-2027", by: "Ni Evi Mishaela Barra", src: "works/work2.png" }
 ];
 WORKS.forEach((w, i) => {
   const k = kindOf(w.src), f = document.createElement("figure"), box = document.createElement("button"), cap = document.createElement("figcaption");
   f.className = "work"; box.className = "box " + BOX_COLORS[i % 6]; box.setAttribute("aria-label", w.title);
   if (k === "img") box.innerHTML = `<img src="${w.src}" alt="${w.title}">`;
   if (k === "video") box.innerHTML = `<video src="${w.src}#t=0.5" preload="metadata" muted playsinline></video><span class="play">▶</span>`;
+  if (k === "drive") box.innerHTML = `<img src="https://drive.google.com/thumbnail?id=${driveId(w.src)}&sz=w800" alt="${w.title}" onerror="this.remove()"><span class="play pdf">PDF</span>`;
   if (k === "yt") box.innerHTML = `<img src="https://img.youtube.com/vi/${ytId(w.src)}/hqdefault.jpg" alt="${w.title}"><span class="play">▶</span>`;
-  box.onclick = () => openViewer(w.title, w.src, k); cap.textContent = w.title;
+  box.onclick = () => openViewer(w.title, w.src, k); cap.textContent = w.title; if (w.by) { const s = document.createElement("small"); s.textContent = w.by; cap.appendChild(s); }
   f.append(box, cap); $("workGrid").appendChild(f);
 });
 
 // ---- Photo Collection: ilagay ang mga larawan sa images/gallery/ bilang picture1.jpg, picture2.jpg, ... ----
-const GALLERY_COUNT = 12; // dagdagan o bawasan ayon sa dami ng litrato
 const EXTS = ["jpg", "jpeg", "png", "webp", "JPG", "JPEG", "PNG"];
 const NAMES = n => [`picture${n}`, `picture ${n}`, `Picture${n}`, `Picture ${n}`];
 const shots = {}; // n -> src ng mga larawang nahanap
-for (let n = 1; n <= GALLERY_COUNT; n++) {
-  const f = document.createElement("figure"), box = document.createElement("button"), cap = document.createElement("figcaption"), img = new Image();
-  const tries = []; NAMES(n).forEach(nm => EXTS.forEach(x => tries.push(encodeURI(`images/gallery/${nm}.${x}`))));
-  let i = 0; f.className = "shot"; box.className = "box " + BOX_COLORS[(n - 1) % 6]; img.alt = "Picture " + n;
-  img.onerror = () => { if (++i < tries.length) img.src = tries[i]; else img.remove(); };
-  img.onload = () => { shots[n] = img.src; box.classList.add("filled"); box.setAttribute("aria-label", "Buksan ang Picture " + n); box.onclick = () => showShot(n); };
-  img.src = tries[0]; box.appendChild(img); cap.textContent = "Picture " + n; f.append(box, cap); $("galleryGrid").appendChild(f);
+function blankShots() { // wala pang larawan: blangkong kahon muna
+  for (let n = 1; n <= 6; n++) { const f = document.createElement("figure"), box = document.createElement("div"), cap = document.createElement("figcaption");
+    f.className = "shot"; box.className = "box " + BOX_COLORS[(n - 1) % 6]; cap.textContent = "Picture " + n; f.append(box, cap); $("galleryGrid").appendChild(f); }
 }
+function addShot(n, misses = 0) { // kusang hinahanap ang picture1, picture2, ... hanggang may 3 sunod na wala
+  if (n > 200 || misses >= 3) { if (!Object.keys(shots).length) blankShots(); return; }
+  const tries = []; NAMES(n).forEach(nm => EXTS.forEach(x => tries.push(encodeURI(`images/gallery/${nm}.${x}`))));
+  const img = new Image(); let i = 0; img.alt = "Picture " + n;
+  img.onerror = () => { if (++i < tries.length) img.src = tries[i]; else addShot(n + 1, misses + 1); };
+  img.onload = () => {
+    const f = document.createElement("figure"), box = document.createElement("button"), cap = document.createElement("figcaption");
+    f.className = "shot"; box.className = "box filled " + BOX_COLORS[(n - 1) % 6]; box.setAttribute("aria-label", "Buksan ang Picture " + n);
+    shots[n] = img.src; box.onclick = () => showShot(n); box.appendChild(img); cap.textContent = "Picture " + n; f.append(box, cap); $("galleryGrid").appendChild(f);
+    addShot(n + 1);
+  };
+  img.src = tries[0];
+}
+addShot(1);
 let shotList = [], shotPos = 0;
 function showShot(n) { shotList = Object.keys(shots).map(Number).sort((a, b) => a - b); shotPos = shotList.indexOf(n); openViewer("Picture " + n, shots[n], "img", shotList.length > 1); }
 function stepShot(d) { if (!shotList.length || $("viewer").hidden) return; shotPos = (shotPos + d + shotList.length) % shotList.length; const n = shotList[shotPos]; openViewer("Picture " + n, shots[n], "img", true); }

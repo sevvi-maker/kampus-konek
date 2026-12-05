@@ -180,3 +180,10 @@ button.box:hover { transform: translateY(-5px); }
 #vtitle { color: #fff; }
 .box.filled { cursor: zoom-in; }
 .box.filled::after { content: "⤢"; position: absolute; right: 8px; bottom: 6px; color: #fff; font-size: 1.3rem; text-shadow: 0 0 4px #000, 0 0 4px #000; z-index: 1; }
+
+.play.pdf { font-size: 1.4rem; background: #000; padding: 4px 12px; border-radius: 6px; }
+
+.work .box img { object-position: left top; }
+figcaption small { display: block; margin-top: 4px; font-size: .78rem; opacity: .7; }
+#vbody { max-height: 80vh; overflow: auto; }
+#vbody img.art { max-height: none; width: min(92vw, 900px); display: block; }
