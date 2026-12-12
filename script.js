@@ -346,6 +346,7 @@ const RSPC_CAPTIONS = {
   "Awarding 20": { title: "Grade 8 RSPC QUALIFIERS" },
   "Awarding 21": { title: "Grade 12 RSPC QUALIFIERS", description: "Last year ng pagiging campus journalist" },
   "Awarding 22": { title: "RSPC QUALIFIERS" },
+  "Awarding 23": { title: "Sumakses", description: "Looking for this daw po" },
   "RB 1": { title: "Iriga's Best News Reporter in Radio Broadcasting Filipino"},
   "RB 2": { title: "Iriga's Best Anchor in Radio Broadcasting Filipino" },
   "RB 3": { title: "With Cyrus" },
